@@ -1,0 +1,45 @@
+[project]
+name = "inventario-sistemas"
+version = "1.0.0"
+description = "Aplicación de inventario para administrar los activos del área de sistemas."
+requires-python = ">=3.12"
+authors = [
+    { name = "Brian Alexander Amezquita Parada", email = "bamezquitap@ucentral.edu.co" }
+]
+
+dependencies = [
+    "flet",
+    "pyodbc"
+]
+
+
+[dependency-groups]
+dev = [
+    "flet-cli",
+    "flet-desktop",
+    "flet-web",
+    "flet-datatable2",
+    "pandas",
+    "xlsxwriter",
+]
+
+
+[tool.flet.metadata]
+title = "Inventario de Sistemas"
+
+
+[tool.flet]
+org = "dev.flet"
+company = "EL CARRIEL"
+copyright = "Copyright (C) 2026 by Brian Amezquita"
+icon_background = "#0f172a"
+
+
+[tool.flet.splash]
+color = "#0f172a"
+dark_color = "#0f172a"
+
+[tool.setuptools]
+packages = [
+    "controllers"
+] 

@@ -1,0 +1,36 @@
+# Entornos virtuales de Python
+/venv/
+/.venv/
+
+# Caché de Python en cualquier carpeta
+__pycache__/
+*.pyc
+*.pyo
+
+# Archivos generados al empaquetar la aplicación
+/build/
+/dist/
+*.egg-info/
+
+# Base de datos del inventario y archivos auxiliares de SQLite
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Archivos de Excel con inventarios, importaciones o reportes
+*.xlsx
+*.xls
+*.xlsm
+*.xlsb
+
+# Variables de entorno y configuración privada
+.env
+.env.*
+!.env.example
+
+# Registros de ejecución
+*.log
+
