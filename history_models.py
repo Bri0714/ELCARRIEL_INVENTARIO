@@ -1,3 +1,4 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """Contratos independientes de Flet y de los modelos mutables de negocio."""
 
 from dataclasses import dataclass, field
@@ -7,7 +8,7 @@ import json
 from typing import Mapping
 from uuid import UUID, uuid4
 
-from .errors import HistoryValidationError
+from history_errors import HistoryValidationError
 
 
 MAX_INT = 2**63 - 1

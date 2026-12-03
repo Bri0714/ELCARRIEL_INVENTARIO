@@ -1,9 +1,11 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """Escritura dentro de la transacción del negocio; consultas sin efectos laterales."""
 
-from .connections import connection, require_transaction
-from .errors import HistoryValidationError
-from .models import HistoryEvent, HistoryFilter, OperationContext, OPERATION_EVENTS, digest
-from .repository import HistoryRepository, SQLiteHistoryRepository
+from repositories.history_connection import connection, require_transaction
+from history_errors import HistoryValidationError
+from history_models import HistoryEvent, HistoryFilter, OperationContext, OPERATION_EVENTS, digest
+from repositories.history_repository import HistoryRepository
+from repositories.sqlite_history_repository import SQLiteHistoryRepository
 
 
 class HistoryWriter:

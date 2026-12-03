@@ -1,10 +1,11 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """Conexiones explícitas: sin ruta predeterminada ni migración al importar."""
 
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
-from .errors import HistoryValidationError, storage_error
+from history_errors import HistoryValidationError, storage_error
 
 
 def require_transaction(db):

@@ -1,10 +1,11 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """La identidad técnica se obtiene de Windows, nunca de un formulario."""
 
 from abc import ABC, abstractmethod
 import os
 
-from .errors import HistoryValidationError
-from .models import Actor
+from history_errors import HistoryValidationError
+from history_models import Actor
 
 
 class ActorProvider(ABC):

@@ -1,12 +1,14 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """Repositorio con consultas parametrizadas y paginación por cursor."""
 
-from abc import ABC, abstractmethod
 import json
 import sqlite3
 
-from .connections import atomic_append, require_transaction
-from .errors import HistoryConflictError, HistoryValidationError, storage_error
-from .models import AppendResult, HistoryFilter, HistoryPage, integer, utc_text
+from repositories.history_repository import HistoryRepository
+
+from repositories.history_connection import atomic_append, require_transaction
+from history_errors import HistoryConflictError, HistoryValidationError, storage_error
+from history_models import AppendResult, HistoryFilter, HistoryPage, integer, utc_text
 
 
 OPERATION_COLUMNS = ("operation_id", "correlation_id", "operation_type", "recorded_at_utc", "actor_kind",
@@ -27,24 +29,6 @@ def rows(db, sql, parameters=()):
         return [dict(row) for row in cursor.execute(sql, parameters)]
     finally:
         cursor.close()
-
-
-class HistoryRepository(ABC):
-    @abstractmethod
-    def append(self, db, operation, events, payload_digest) -> AppendResult:
-        raise NotImplementedError
-
-    @abstractmethod
-    def find_operation(self, db, operation) -> AppendResult | None:
-        raise NotImplementedError
-
-    @abstractmethod
-    def list_events(self, db, filters: HistoryFilter) -> HistoryPage:
-        raise NotImplementedError
-
-    @abstractmethod
-    def get_event(self, db, event_id: int) -> dict | None:
-        raise NotImplementedError
 
 
 class SQLiteHistoryRepository(HistoryRepository):

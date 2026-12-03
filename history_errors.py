@@ -1,3 +1,4 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """Errores públicos de Historial; mensajes sin datos privados ni SQL."""
 
 import sqlite3

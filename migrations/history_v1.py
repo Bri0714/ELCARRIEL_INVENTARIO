@@ -1,3 +1,4 @@
+# fix: reubicar Historial por capas conservando sus reglas y transacciones.
 """Migración aditiva V1. Nunca ejecuta executescript ni confirma al llamador."""
 
 import hashlib
@@ -5,9 +6,9 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
-from .connections import atomic_append, require_transaction
-from .errors import HistorySchemaError, storage_error
-from .models import EVENT_KINDS, OPERATION_EVENTS
+from repositories.history_connection import atomic_append, require_transaction
+from history_errors import HistorySchemaError, storage_error
+from history_models import EVENT_KINDS, OPERATION_EVENTS
 
 
 VERSION = 1
