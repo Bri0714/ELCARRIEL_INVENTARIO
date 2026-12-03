@@ -21,5 +21,3 @@ class HistoryRepository(ABC):
     @abstractmethod
     def get_event(self, db, event_id: int) -> dict | None:
         raise NotImplementedError
-
-
