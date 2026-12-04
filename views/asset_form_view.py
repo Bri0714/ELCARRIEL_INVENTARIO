@@ -10,6 +10,8 @@ import sqlite3
 from threading import Lock
 import flet as ft
 from controllers.asset_controller import AssetController
+from history_errors import HistoryError
+from services.asset_request_service import AssetRequest
 
 class AssetFormView:
     """
@@ -24,6 +26,7 @@ class AssetFormView:
     ) -> None:
 
         self.page = page
+        self._history_request = AssetRequest()  # fix: conservar el intento ante fallos de guardado.
         self.controller = controller
         self._guardado = Lock()  # fix: un solo envío en curso por formulario.
 
@@ -266,7 +269,7 @@ class AssetFormView:
 
     def _registrar(self) -> None:
         try:
-            asset = self.controller.registrar(
+            payload = dict(
                 categoria=self.categoria.value or "",
                 descripcion=self.descripcion.value or "",
                 marca=self.marca.value or "",
@@ -287,6 +290,12 @@ class AssetFormView:
                 ),
             )
 
+            # fix: reintentos iguales reutilizan el token; cambiar campos crea uno nuevo.
+            asset = self.controller.registrar(**payload, operation_id=self._history_request.identify(payload))
+
+        except HistoryError as error:
+            logging.exception('No se pudo registrar el activo y su historial')
+            self._mostrar_mensaje(str(error), ft.Colors.RED)
         except ValueError as error:  # fix: conservar los campos y mostrar la validación.
             self._mostrar_mensaje(str(error), ft.Colors.RED)
         except sqlite3.OperationalError as error:  # fix: distinguir una base ocupada.
@@ -302,6 +311,7 @@ class AssetFormView:
             self._mostrar_mensaje("No se pudo registrar el activo. Contacta a Sistemas.", ft.Colors.RED)
         else:  # fix: limpiar únicamente después de confirmar el registro.
             self._limpiar_formulario()
+            self._history_request.clear()  # fix: el siguiente registro es una operación nueva.
             self._mostrar_mensaje(f"Activo registrado correctamente. Código generado: {asset.codigo}", ft.Colors.GREEN, temporal=True)
 
     # ========================================================

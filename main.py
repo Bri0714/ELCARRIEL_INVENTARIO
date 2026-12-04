@@ -12,6 +12,8 @@ import flet as ft
 
 from controllers.asset_controller import AssetController
 from database import initialize_database
+from history_errors import HistoryError
+from services.asset_history_service import initialize_asset_history
 from repositories.sqlite_asset_repository import SQLiteAssetRepository
 # from views.asset_form_view import AssetFormView
 # from views.asset_list_view import AssetListView
@@ -54,7 +56,8 @@ def main(
     # si todavía no existen.
     try:  # fix: impedir el registro si falla la preparación de la base.
         initialize_database()
-    except (OSError, sqlite3.Error):
+        initialize_asset_history()  # fix: preparar auditoría antes de habilitar escrituras.
+    except (OSError, sqlite3.Error, HistoryError):
         logging.exception('Error al preparar el inventario')
         page.add(ft.Text('No se pudo abrir el inventario. Revisa el acceso a la base de datos.'))
         return

@@ -14,6 +14,7 @@ from models import (
 )
 
 from repositories.asset_repository import AssetRepository
+from services.asset_history_service import AssetHistoryService
 
 
 class SQLiteAssetRepository(AssetRepository):
@@ -22,6 +23,10 @@ class SQLiteAssetRepository(AssetRepository):
     utilizando SQLite.
     """
 
+    # fix: inyectar auditoría sin cambiar consultas ni reglas de códigos.
+    def __init__(self, history=None):
+        self.history = history if history is not None else AssetHistoryService()
+
     # ========================================================
     # CREAR
     # ========================================================
@@ -29,6 +34,7 @@ class SQLiteAssetRepository(AssetRepository):
     def crear(
         self,
         asset: Asset,
+        *, operation_id: str | None = None,
     ) -> Asset:
         """
         Guarda un nuevo Asset.
@@ -53,9 +59,12 @@ class SQLiteAssetRepository(AssetRepository):
                 "automáticamente."
             )
 
-        with get_connection() as connection:
-
-            connection.execute("BEGIN IMMEDIATE")  # fix: reservar el consecutivo antes de leerlo.
+        # fix: alta y evento comparten conexión, bloqueo y confirmación.
+        request = asset.to_dict()
+        request.pop('fecha_registro', None)  # Fecha automática: no cambia un reintento al día siguiente.
+        with self.history.operation('asset.create', request, operation_id) as (connection, context, replay):
+            if replay is not None:
+                return self._row_to_asset(self.history.replay_asset(connection, context))
             consecutivos = (
                 self._obtener_consecutivos_con_connection(
                     connection,
@@ -115,6 +124,8 @@ class SQLiteAssetRepository(AssetRepository):
             )
 
             nuevo_id = cursor.lastrowid
+            self.history.record_asset(connection, context, 'asset.created', None,
+                                      self.history.asset_snapshot(connection, nuevo_id))
 
         asset.id = nuevo_id  # fix: publicar el ID y código solo después del commit.
         asset.codigo = codigo
@@ -267,6 +278,7 @@ class SQLiteAssetRepository(AssetRepository):
     def actualizar(
         self,
         asset: Asset,
+        *, operation_id: str | None = None,
     ) -> Asset:
         """
         Actualiza un Asset existente.
@@ -286,8 +298,11 @@ class SQLiteAssetRepository(AssetRepository):
 
         datos = asset.to_dict()
 
-        with get_connection() as connection:
-
+        # fix: cubrir también actualizaciones hechas mediante el repositorio público.
+        with self.history.operation('asset.edit', datos, operation_id) as (connection, context, replay):
+            if replay is not None:
+                return self._row_to_asset(self.history.replay_asset(connection, context))
+            before = self.history.asset_snapshot(connection, asset.id)
             cursor = connection.execute(
                 """
                 UPDATE assets
@@ -333,6 +348,8 @@ class SQLiteAssetRepository(AssetRepository):
                 raise ValueError(
                     "El activo que intenta actualizar no existe."
                 )
+            self.history.record_asset(connection, context, 'asset.edited', before,
+                                      self.history.asset_snapshot(connection, asset.id))
 
         return asset
 

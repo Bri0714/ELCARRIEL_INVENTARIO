@@ -1,5 +1,7 @@
 # Historial: organización por capas
 
+Este documento describe la primera entrega de reorganización. La integración posterior con Activos se documenta en [integracion_activos.md](integracion_activos.md).
+
 Esta entrega reorganiza el núcleo existente. No añade una pantalla ni conecta todavía los eventos de los módulos operativos.
 
 ```text

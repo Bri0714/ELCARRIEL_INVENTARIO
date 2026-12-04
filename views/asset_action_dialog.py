@@ -3,10 +3,14 @@ import flet as ft
 
 from models import EstadoActivo
 from services.asset_actions import AssetActions
+from services.asset_request_service import AssetRequest
+from history_errors import HistoryError
 
 
 def abrir_accion(page, activo, baja, actualizar):
     servicio = AssetActions()
+    request = AssetRequest()  # fix: evitar duplicados al reintentar la misma acción.
+    completado = False
     try:
         original = servicio.consultar(activo.id)
     except Exception:
@@ -42,7 +46,8 @@ def abrir_accion(page, activo, baja, actualizar):
             controles.append(ft.Text("Al retirar todas las unidades se cerrarán por baja estas asignaciones: " +
                                      ", ".join(f"{a['codigo']} · {a['responsable']} ({a['cantidad']})" for a in asignaciones)))
         def guardar():
-            servicio.retirar(activo, original, causa.value, detalle.value or "", cantidad.value or "")
+            payload = dict(causa=causa.value, detalle=detalle.value or '', cantidad=cantidad.value or '')
+            servicio.retirar(activo, original, **payload, operation_id=request.identify(payload))
     elif not retirado:
         campos = {}
         for clave, etiqueta, icono in (
@@ -66,19 +71,27 @@ def abrir_accion(page, activo, baja, actualizar):
             spacing=16, run_spacing=16, breakpoints={"xs": 0, "sm": 520},
         ))
         def guardar():
-            servicio.editar(activo, original, estado=estado.value, motivo=motivo.value or "",
-                            **{k: campo.value or "" for k, campo in campos.items()})
+            payload = dict(estado=estado.value, motivo=motivo.value or '',
+                           **{k: campo.value or '' for k, campo in campos.items()})
+            servicio.editar(activo, original, **payload, operation_id=request.identify(payload))
 
     if not retirado:
         async def confirmar(event):
+            nonlocal completado
+            if completado:  # fix: ignorar un segundo clic ya encolado tras guardar.
+                return
             try:
                 guardar()
+            except HistoryError as error:
+                logging.exception('No se pudo guardar la acción y su historial')
+                aviso.value = str(error)
             except ValueError as error:
                 aviso.value = str(error)
             except Exception:
                 logging.exception("Error al modificar el activo")
                 aviso.value = "No se pudo guardar. Revisa el acceso a la base y vuelve a intentar."
             else:
+                completado = True
                 page.pop_dialog()
                 actualizar()
                 return
