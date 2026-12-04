@@ -49,6 +49,7 @@ class AssetController:
         ubicacion: str = "",
         responsable: str = "",
         observaciones: str = "",
+        *, operation_id: str | None = None,
     ) -> Asset:
         """
         Recibe los valores del futuro formulario Flet,
@@ -148,9 +149,10 @@ class AssetController:
         # GUARDAR
         # ----------------------------------------------------
 
-        return self.repository.crear(
-            asset
-        )
+        # fix: propagar el intento del formulario sin alterar su validación.
+        if operation_id is not None:
+            return self.repository.crear(asset, operation_id=operation_id)
+        return self.repository.crear(asset)
 
 
     # ========================================================

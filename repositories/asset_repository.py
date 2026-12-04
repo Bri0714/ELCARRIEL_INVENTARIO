@@ -23,6 +23,7 @@ class AssetRepository(ABC):
     def crear(
         self,
         asset: Asset,
+        *, operation_id: str | None = None,  # fix: identificar reintentos de la misma solicitud.
     ) -> Asset:
         """
         Guarda un nuevo activo y devuelve el activo
@@ -117,6 +118,7 @@ class AssetRepository(ABC):
     def actualizar(
         self,
         asset: Asset,
+        *, operation_id: str | None = None,  # fix: conservar trazabilidad en actualizaciones.
     ) -> Asset:
         """
         Actualiza los datos de un activo existente.
