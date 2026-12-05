@@ -4,10 +4,15 @@ from datetime import date
 from database import get_connection
 from models import Assignment, DisponibilidadActivo, EstadoAsignacion
 from repositories.assignment_repository import AssignmentRepository
+from services.operation_history_service import OperationHistoryService
 
 
 class SqliteAssignmentRepository(AssignmentRepository):
     """La reserva y el cierre se validan dentro de la transacción de escritura."""
+
+    # fix: la operación y sus efectos en Inventario comparten auditoría y transacción.
+    def __init__(self, history=None):
+        self.history = history if history is not None else OperationHistoryService()
 
     @staticmethod
     def _modelo(fila):
@@ -15,12 +20,12 @@ class SqliteAssignmentRepository(AssignmentRepository):
             return None
         return Assignment(**(dict(fila) | {"estado": EstadoAsignacion(fila["estado"])}))
 
-    def crear(self, asignacion):
+    def crear(self, asignacion, *, operation_id=None):
         if asignacion.id is not None or asignacion.codigo or asignacion.estado != EstadoAsignacion.ACTIVA or asignacion.fecha_cierre:
             raise ValueError("Solo se pueden registrar asignaciones activas nuevas.")
-        with get_connection() as db:
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute("BEGIN IMMEDIATE")
+        with self.history.operation('assignment.create', asignacion.to_dict(), operation_id) as (db, context, replay):
+            if replay is not None:
+                return self._modelo(self.history.replay(db, context, 'assignment'))
             activo = db.execute("SELECT codigo, cantidad, disponibilidad FROM assets WHERE id=?",
                                 (asignacion.asset_id,)).fetchone()
             if activo is None:
@@ -41,6 +46,7 @@ class SqliteAssignmentRepository(AssignmentRepository):
                 if detalle:
                     mensaje += f" Actualmente asignado a: {detalle}."
                 raise ValueError(mensaje)
+            asset_before = self.history.assets.asset_snapshot(db, asignacion.asset_id)
             siguiente = db.execute("SELECT COALESCE(MAX(id),0)+1 FROM assignments").fetchone()[0]
             nueva = replace(asignacion, id=siguiente, codigo=Assignment.construir_codigo(siguiente))
             db.execute("""
@@ -49,6 +55,9 @@ class SqliteAssignmentRepository(AssignmentRepository):
                 VALUES (:id,:codigo,:asset_id,:cantidad,:responsable,:ubicacion,
                         :observaciones,:fecha_asignacion,:estado)
             """, nueva.to_dict())
+            self.history.record(db, context, 'assignment.created', 'assignment', None,
+                self.history.snapshot(db, 'assignment', nueva.id), assets_before=[asset_before],
+                effective_on=nueva.fecha_asignacion)
         return nueva
 
     def listar(self):
@@ -69,11 +78,16 @@ class SqliteAssignmentRepository(AssignmentRepository):
             return db.execute("""SELECT COALESCE(SUM(cantidad),0) FROM assignments
                                  WHERE asset_id=? AND estado='Activa'""", (asset_id,)).fetchone()[0]
 
-    def actualizar(self, asignacion):
+    def actualizar(self, asignacion, *, operation_id=None):
         if asignacion.estado not in (EstadoAsignacion.DEVUELTA, EstadoAsignacion.CANCELADA):
             raise ValueError("Selecciona una operación de cierre válida.")
-        with get_connection() as db:
-            db.execute("BEGIN IMMEDIATE")
+        operation_type = 'assignment.return' if asignacion.estado == EstadoAsignacion.DEVUELTA else 'assignment.cancel'
+        request = {'assignment_id': asignacion.id, 'estado': asignacion.estado}
+        with self.history.operation(operation_type, request, operation_id) as (db, context, replay):
+            if replay is not None:
+                return self._modelo(self.history.replay(db, context, 'assignment'))
+            before = self.history.snapshot(db, 'assignment', asignacion.id)
+            asset_before = self.history.assets.asset_snapshot(db, before['asset_id'])
             cambio = db.execute("""UPDATE assignments SET estado=?, fecha_cierre=?
                                    WHERE id=? AND estado='Activa'""",
                                 (asignacion.estado, date.today().isoformat(), asignacion.id))
@@ -81,4 +95,8 @@ class SqliteAssignmentRepository(AssignmentRepository):
                 raise ValueError("Esta asignación ya se cerró o no existe.")
             resultado = self._modelo(db.execute("SELECT * FROM assignments WHERE id=?",
                                                 (asignacion.id,)).fetchone())
+            after = self.history.snapshot(db, 'assignment', asignacion.id)
+            self.history.record(db, context,
+                'assignment.returned' if asignacion.estado == EstadoAsignacion.DEVUELTA else 'assignment.cancelled',
+                'assignment', before, after, assets_before=[asset_before], effective_on=after['fecha_cierre'])
         return resultado

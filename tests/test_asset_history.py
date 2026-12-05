@@ -236,7 +236,8 @@ class AssetHistoryTests(unittest.TestCase):
         self.assertEqual(current['cantidad'], 2)
         self.assertEqual(current['disponibilidad'], 'Asignado')
         self.assertEqual(SqliteAssignmentRepository().obtener_por_id(assignment.id).estado, 'Activa')
-        self.assertFalse(self.rows("SELECT * FROM history_events WHERE entity_kind='assignment'"))
+        # fix: ahora el alta de la asignación sí se audita; la baja parcial no debe cerrarla.
+        self.assertFalse(self.rows("SELECT * FROM history_events WHERE event_type='assignment.closed_by_retirement'"))
 
     def test_total_retirement_records_all_closed_assignments_same_operation(self):
         asset = self.create()
