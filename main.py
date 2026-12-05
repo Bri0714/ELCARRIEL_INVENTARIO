@@ -14,6 +14,7 @@ from controllers.asset_controller import AssetController
 from database import initialize_database
 from history_errors import HistoryError
 from services.asset_history_service import initialize_asset_history
+from services.operation_history_service import initialize_operation_history
 from repositories.sqlite_asset_repository import SQLiteAssetRepository
 # from views.asset_form_view import AssetFormView
 # from views.asset_list_view import AssetListView
@@ -57,6 +58,7 @@ def main(
     try:  # fix: impedir el registro si falla la preparación de la base.
         initialize_database()
         initialize_asset_history()  # fix: preparar auditoría antes de habilitar escrituras.
+        initialize_operation_history()  # fix: foto inicial de asignaciones y préstamos sin inventar movimientos.
     except (OSError, sqlite3.Error, HistoryError):
         logging.exception('Error al preparar el inventario')
         page.add(ft.Text('No se pudo abrir el inventario. Revisa el acceso a la base de datos.'))

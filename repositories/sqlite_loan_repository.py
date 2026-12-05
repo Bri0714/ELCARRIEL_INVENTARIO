@@ -5,9 +5,15 @@ import sqlite3
 from database import get_connection
 from models import EstadoActivo, EstadoPrestamo, Loan
 from repositories.loan_repository import LoanRepository
+from services.operation_history_service import OperationHistoryService
+from services.asset_history_service import asset_history_transaction
 
 
 class SqliteLoanRepository(LoanRepository):
+    # fix: incorporar auditoría sin alterar las reglas de reserva y devolución.
+    def __init__(self, history=None):
+        self.history = history if history is not None else OperationHistoryService()
+
     @staticmethod
     def _modelo(row):
         if row is None:
@@ -18,16 +24,37 @@ class SqliteLoanRepository(LoanRepository):
         data['estado'] = EstadoPrestamo(data['estado'])
         return Loan(**data)
 
-    @staticmethod
-    def _vencer(db):
-        db.execute("UPDATE loans SET estado='Vencido' WHERE estado='Activo' AND fecha_vencimiento < ?", (date.today().isoformat(),))
+    def _vencer(self, db):
+        # fix: leer, cambiar y auditar bajo el mismo bloqueo; una recarga no repite eventos.
+        today = date.today().isoformat()
+        while True:
+            batch = db.execute("""SELECT * FROM loans WHERE estado='Activo' AND fecha_vencimiento < ?
+                                  ORDER BY id LIMIT 500""", (today,)).fetchall()
+            if not batch:
+                break
+            previous = [dict(row) for row in batch]
+            db.executemany("UPDATE loans SET estado='Vencido' WHERE id=? AND estado='Activo'",
+                           [(row['id'],) for row in previous])
+            self.history.record_overdue(db, previous)
 
-    def crear(self, prestamo):
+    def _consultar(self, sql, parameters=()):
+        # fix: si no hay vencimientos pendientes, Actualizar conserva una conexión de lectura.
+        with get_connection() as db:
+            db.execute('BEGIN')
+            pending = db.execute("SELECT 1 FROM loans WHERE estado='Activo' AND fecha_vencimiento < ? LIMIT 1",
+                                 (date.today().isoformat(),)).fetchone()
+            if pending is None:
+                return db.execute(sql, parameters).fetchall()
+        with asset_history_transaction() as db:
+            self._vencer(db)  # Revalidar después de adquirir el bloqueo evita carreras.
+            return db.execute(sql, parameters).fetchall()
+
+    def crear(self, prestamo, *, operation_id=None):
         if prestamo.estado != EstadoPrestamo.ACTIVO or prestamo.id is not None:
             raise ValueError('Solo se pueden registrar préstamos nuevos en estado Activo.')
-        with get_connection() as db:
-            db.execute('PRAGMA foreign_keys=ON')
-            db.execute('BEGIN IMMEDIATE')
+        with self.history.operation('loan.create', prestamo.to_dict(), operation_id) as (db, context, replay):
+            if replay is not None:
+                return self._modelo(self.history.replay(db, context, 'loan'))
             self._vencer(db)
             asset = db.execute('SELECT * FROM assets WHERE id=?', (prestamo.asset_id,)).fetchone()
             if asset is None:
@@ -55,29 +82,35 @@ class SqliteLoanRepository(LoanRepository):
                        (next_id,codigo,prestamo.asset_id,prestamo.responsable,prestamo.persona_entrega,prestamo.cantidad,
                         prestamo.estado_equipo_salida.value,prestamo.fecha_prestamo,prestamo.fecha_vencimiento,prestamo.observaciones))
             db.execute("UPDATE assets SET disponibilidad_previa=CASE WHEN disponibilidad='En préstamo' THEN disponibilidad_previa ELSE disponibilidad END, disponibilidad='En préstamo' WHERE id=?", (prestamo.asset_id,))
-            result = self._modelo(db.execute('SELECT * FROM loans WHERE id=?',(next_id,)).fetchone())
+            after = self.history.snapshot(db, 'loan', next_id)
+            self.history.record(db, context, 'loan.created', 'loan', None, after,
+                                assets_before=[dict(asset)], effective_on=after['fecha_prestamo'])
+            result = self._modelo(after)
         return result
 
     def listar(self):
-        with get_connection() as db:
-            db.execute('BEGIN IMMEDIATE')
-            self._vencer(db)
-            return [self._modelo(r) for r in db.execute('SELECT * FROM loans ORDER BY id DESC')]
+        return [self._modelo(row) for row in self._consultar('SELECT * FROM loans ORDER BY id DESC')]
 
     def obtener_por_id(self, loan_id):
-        with get_connection() as db:
-            self._vencer(db)
-            return self._modelo(db.execute('SELECT * FROM loans WHERE id=?',(loan_id,)).fetchone())
+        rows = self._consultar('SELECT * FROM loans WHERE id=?', (loan_id,))
+        return self._modelo(rows[0] if rows else None)
 
-    def actualizar(self, prestamo):
+    def actualizar(self, prestamo, *, operation_id=None):
         if prestamo.id is None or not prestamo.motivo_edicion.strip():
             raise ValueError('Indica el motivo de la edición para conservar la trazabilidad.')
-        with get_connection() as db:
-            db.execute('BEGIN IMMEDIATE')
+        # fix: los campos derivados del estado no cambian la identidad del reintento.
+        request = {key: value for key, value in prestamo.to_dict().items()
+                   if key not in ('estado', 'fecha_devolucion', 'estado_equipo_retorno')}
+        with self.history.operation('loan.edit', request, operation_id) as (db, context, replay):
+            if replay is not None:
+                return self._modelo(self.history.replay(db, context, 'loan'))
             self._vencer(db)
             old = db.execute("SELECT * FROM loans WHERE id=? AND estado IN ('Activo','Vencido')",(prestamo.id,)).fetchone()
             if old is None:
                 raise ValueError('Solo se pueden editar préstamos que no hayan sido entregados.')
+            assets_before = [self.history.assets.asset_snapshot(db, old['asset_id'])]
+            if prestamo.asset_id != old['asset_id']:
+                assets_before.append(self.history.assets.asset_snapshot(db, prestamo.asset_id))
             if prestamo.asset_id != old['asset_id'] or prestamo.cantidad != old['cantidad']:
                 a = db.execute('SELECT * FROM assets WHERE id=?',(prestamo.asset_id,)).fetchone()
                 if a is None or a['disponibilidad'] not in ('Disponible','En bodega') or a['estado'] not in ('Nuevo','Operativo','Regular') or a['disponibilidad_previa'] is not None:
@@ -98,16 +131,22 @@ class SqliteLoanRepository(LoanRepository):
                        (prestamo.asset_id,prestamo.responsable,prestamo.persona_entrega,prestamo.cantidad,
                         prestamo.estado_equipo_salida.value,prestamo.fecha_prestamo,prestamo.fecha_vencimiento,
                         estado,prestamo.observaciones,prestamo.motivo_edicion,prestamo.id))
-            result=self._modelo(db.execute('SELECT * FROM loans WHERE id=?',(prestamo.id,)).fetchone())
+            after = self.history.snapshot(db, 'loan', prestamo.id)
+            self.history.record(db, context, 'loan.edited', 'loan', dict(old), after,
+                                assets_before=assets_before, reason_text=prestamo.motivo_edicion)
+            result=self._modelo(after)
         return result
 
-    def devolver(self, loan_id, condicion, observaciones):
+    def devolver(self, loan_id, condicion, observaciones, *, operation_id=None):
         EstadoActivo(condicion)
-        with get_connection() as db:
-            db.execute('BEGIN IMMEDIATE')
+        request = {'loan_id': loan_id, 'condicion': condicion, 'observaciones': observaciones.strip()}
+        with self.history.operation('loan.return', request, operation_id) as (db, context, replay):
+            if replay is not None:
+                return self._modelo(self.history.replay(db, context, 'loan'))
             self._vencer(db)
             row=db.execute("SELECT * FROM loans WHERE id=? AND estado IN ('Activo','Vencido')",(loan_id,)).fetchone()
             if row is None: raise ValueError('Este préstamo ya fue entregado o no existe.')
+            asset_before = self.history.assets.asset_snapshot(db, row['asset_id'])
             db.execute("UPDATE loans SET estado='Entregado', fecha_devolucion=?, estado_equipo_retorno=?, observaciones=CASE WHEN ?='' THEN observaciones ELSE observaciones || char(10) || 'Devolución: ' || ? END WHERE id=?",
                        (date.today().isoformat(),condicion,observaciones.strip(),observaciones.strip(),loan_id))
             remaining=db.execute("SELECT COALESCE(SUM(cantidad),0) FROM loans WHERE asset_id=? AND estado IN ('Activo','Vencido')",(row['asset_id'],)).fetchone()[0]
@@ -115,4 +154,8 @@ class SqliteLoanRepository(LoanRepository):
                 db.execute("UPDATE assets SET estado=? WHERE id=?",(condicion,row['asset_id']))
             else:
                 db.execute("UPDATE assets SET disponibilidad=disponibilidad_previa, disponibilidad_previa=NULL, estado=? WHERE id=? AND disponibilidad='En préstamo'",(condicion,row['asset_id']))
-            return self._modelo(db.execute('SELECT * FROM loans WHERE id=?',(loan_id,)).fetchone())
+            after = self.history.snapshot(db, 'loan', loan_id)
+            self.history.record(db, context, 'loan.returned', 'loan', dict(row), after,
+                assets_before=[asset_before], effective_on=after['fecha_devolucion'],
+                reason_text=observaciones.strip() or None)
+            return self._modelo(after)

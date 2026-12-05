@@ -4,11 +4,14 @@ import flet as ft
 import flet_datatable2 as fdt  # fix: conservar scroll horizontal y cabecera fija del estándar de tablas.
 from models import EstadoActivo, EstadoPrestamo
 from views.table_pager import TablePager
+from services.asset_request_service import AssetRequest as OperationRequest
+from history_errors import HistoryError
 
 
 class LoanView:
     def __init__(self,page,controller):
         self.page,self.controller=page,controller
+        self._history_request = OperationRequest()  # fix: reintentar sin duplicar el préstamo.
         self.assets={}; self.items=[]; self.aviso=ft.Text(); self.regular_ok=ft.Checkbox(label='Confirmo que revisé el equipo en estado Regular',visible=False)
         self.asset=ft.Dropdown(label='Activo',editable=True,enable_filter=True,on_select=self._asset_selected)
         self.responsible=ft.TextField(label='Responsable que recibe'); self.deliverer=ft.TextField(label='Persona que entrega')
@@ -75,17 +78,25 @@ class LoanView:
             if not self.asset.value or not self.asset.value.isdecimal(): raise ValueError('Selecciona un activo de la lista.')
             if not self.confirm.value: raise ValueError('Confirma que revisaste la condición física del equipo.')
             a=self.assets[int(self.asset.value)]
-            loan=await asyncio.to_thread(self.controller.registrar,a.id,self.responsible.value or '',self.deliverer.value or '',self.qty.value,self.condition.value or a.estado.value,self.start.value,self.due.value,self.notes.value or '',self.regular_ok.value)
+            payload = dict(asset_id=a.id, responsable=self.responsible.value or '', entrega=self.deliverer.value or '',
+                           cantidad=self.qty.value, condicion=self.condition.value or a.estado.value,
+                           inicio=self.start.value, vencimiento=self.due.value, notas=self.notes.value or '',
+                           aceptar_regular=self.regular_ok.value)
+            loan=await asyncio.to_thread(self.controller.registrar, **payload,
+                operation_id=self._history_request.identify(payload))
             self.aviso.value=f'Préstamo {loan.codigo} registrado.'
             self.asset.value=None; self.responsible.value=self.deliverer.value=self.notes.value=''; self.qty.value='1'; self.confirm.value=False; self.regular_ok.value=False
             # fix: limpiar también fechas, condición, búsqueda y página tras guardar.
             self.condition.value=None
             self.start.value=self.due.value=date.today().isoformat()
             self.regular_ok.visible=False
+            self._history_request.clear()  # fix: liberar el token solo después de confirmar y limpiar.
             self.confirm.label='Confirmo la condición física del activo'
             self.search.value=''
             self.pager.numero=0
             self.reload()
+        except HistoryError as ex:
+            logging.exception("No se pudo guardar el préstamo y su historial"); self.aviso.value=str(ex)
         except ValueError as ex: self.aviso.value=str(ex)
         except sqlite3.Error:
             logging.exception('Error guardando préstamo'); self.aviso.value='No se pudo guardar en la base de datos. Actualiza e intenta de nuevo.'
@@ -132,7 +143,10 @@ class LoanView:
             self.page.update()
 
     async def _edit(self,e):
-        loan=self.controller.repository.obtener_por_id(e.control.data)
+        try:
+            loan=self.controller.repository.obtener_por_id(e.control.data)
+        except HistoryError as error:
+            self.aviso.value=str(error); self.page.update(); self._schedule_notice(); return
         if not loan: self.aviso.value='El préstamo no existe o ya se cerró.'; self.page.update(); return
         responsable=ft.TextField(label='Responsable',value=loan.responsable,prefix_icon=ft.Icons.PERSON)
         entrega=ft.TextField(label='Persona que entregó',value=loan.persona_entrega,prefix_icon=ft.Icons.BADGE)
@@ -140,11 +154,18 @@ class LoanView:
         notas=ft.TextField(label='Observaciones',value=loan.observaciones,multiline=True,min_lines=2,max_lines=4,prefix_icon=ft.Icons.NOTES)
         motivo=ft.TextField(label='Motivo del cambio (obligatorio)',multiline=True,min_lines=2,max_lines=3,prefix_icon=ft.Icons.EDIT_NOTE)
         dialog_error=ft.Text(color=ft.Colors.RED_700)  # fix: error visible dentro del diálogo.
+        request = OperationRequest()
+        completed = False
         async def save_edit(ev):
+            nonlocal completed
+            if completed: return  # fix: un clic encolado después del éxito no vuelve a guardar.
             try:
-                updated=self.controller.editar(loan.id,responsable.value,entrega.value,vence.value,notas.value,motivo.value)
+                payload = dict(loan_id=loan.id, responsable=responsable.value, entrega=entrega.value,
+                               vence=vence.value, notas=notas.value, motivo=motivo.value)
+                updated=self.controller.editar(**payload, operation_id=request.identify(payload))
+                completed = True
                 self.aviso.value=f'{updated.codigo} actualizado. Estado: {updated.estado.value}.'; self.page.pop_dialog(); self.reload(); self.page.update(); self._schedule_notice()
-            except ValueError as ex: dialog_error.value=str(ex); self.page.update()
+            except (HistoryError, ValueError) as ex: dialog_error.value=str(ex); self.page.update()
             except Exception:
                 logging.exception('Error en operación de préstamo')
                 dialog_error.value='No se pudo guardar. Actualiza los datos y vuelve a intentarlo.'; self.page.update()
@@ -157,15 +178,26 @@ class LoanView:
         self.page.show_dialog(dlg)
 
     async def _return_prompt(self,e):
-        loan=self.controller.repository.obtener_por_id(e.control.data)
+        try:
+            loan=self.controller.repository.obtener_por_id(e.control.data)
+        except HistoryError as error:
+            self.aviso.value=str(error); self.page.update(); self._schedule_notice(); return
+        if not loan:
+            self.aviso.value='El préstamo no existe o ya se cerró.'; self.page.update(); return
         condition=ft.Dropdown(label='Estado físico al recibir',options=[ft.DropdownOption(key=x.value,text=x.value) for x in EstadoActivo],value=loan.estado_equipo_salida.value)
         notes=ft.TextField(label='Observaciones de devolución',multiline=True)
         dialog_error=ft.Text(color=ft.Colors.RED_700)  # fix: error visible dentro del diálogo.
+        request = OperationRequest()
+        completed = False
         async def close(ev):
+            nonlocal completed
+            if completed: return  # fix: confirmar la devolución una sola vez.
             try:
-                item=self.controller.devolver(loan.id,condition.value,notes.value or '')
+                payload = dict(loan_id=loan.id, condicion=condition.value, notas=notes.value or '')
+                item=self.controller.devolver(**payload, operation_id=request.identify(payload))
+                completed = True
                 self.aviso.value=f'{item.codigo} recibido y cerrado.'; self.page.pop_dialog(); self.reload(); self.page.update(); self._schedule_notice()
-            except ValueError as ex: dialog_error.value=str(ex); self.page.update()
+            except (HistoryError, ValueError) as ex: dialog_error.value=str(ex); self.page.update()
             except Exception:
                 logging.exception('Error en operación de préstamo')
                 dialog_error.value='No se pudo guardar. Actualiza los datos y vuelve a intentarlo.'; self.page.update()

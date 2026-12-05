@@ -11,6 +11,8 @@ import flet_datatable2 as fdt
 from controllers.assignment_controller import AssignmentController
 from models import DisponibilidadActivo, EstadoAsignacion
 from services.assignment_excel_service import AssignmentExcelService
+from services.asset_request_service import AssetRequest as OperationRequest
+from history_errors import HistoryError
 
 
 from views.table_pager import TablePager
@@ -20,6 +22,9 @@ class AssignmentView:
     def __init__(self, page: ft.Page, controller: AssignmentController):
         self.page = page
         self.controller = controller
+        # fix: reutilizar la identidad del intento hasta confirmar el guardado.
+        self._history_request = OperationRequest()
+        self._close_request = OperationRequest()
         self.activos = {}
         self.asignaciones = []
         self.activo = ft.Dropdown(label="Buscar activo por código o descripción",
@@ -232,6 +237,9 @@ class AssignmentView:
     def _operar(self, accion):
         try:
             return accion()
+        except HistoryError as error:
+            logging.exception("No se pudo guardar la asignación y su historial")
+            self.mensaje.value = str(error)
         except ValueError as error:
             self.mensaje.value = str(error)
         except sqlite3.OperationalError:
@@ -246,14 +254,17 @@ class AssignmentView:
         if not self.activo.value or not self.activo.value.isdecimal():
             self.mensaje.value = "Selecciona un activo de la lista."
         else:
+            payload = dict(asset_id=int(self.activo.value), responsable=self.responsable.value or "",
+                           ubicacion=self.ubicacion.value or "", cantidad=self.cantidad.value,
+                           fecha=self.fecha.value, observaciones=self.notas.value or "")
             nueva = self._operar(lambda: self.controller.registrar(
-                int(self.activo.value), self.responsable.value or "", self.ubicacion.value or "",
-                self.cantidad.value, self.fecha.value, self.notas.value or ""))
+                **payload, operation_id=self._history_request.identify(payload)))
             if nueva:
                 self.activo.value = None
                 self.responsable.value = self.ubicacion.value = self.notas.value = ""
                 self.cantidad.value = "1"
                 self.fecha.value = date.today().isoformat()
+                self._history_request.clear()  # fix: un nuevo registro recibe otro identificador.
                 self.mensaje.value = f"Asignación registrada: {nueva.codigo}."
             self._recargar()
         self.page.update()
@@ -278,10 +289,14 @@ class AssignmentView:
     async def _confirmar(self, event):
         if self.pendiente:
             identificador, estado = self.pendiente
-            self.pendiente = None
-            self.confirmacion.controls = []
-            cerrada = self._operar(lambda: self.controller.cerrar(identificador, estado))
+            # fix: conservar la confirmación y el token si el guardado falla.
+            payload = dict(assignment_id=identificador, estado=estado)
+            cerrada = self._operar(lambda: self.controller.cerrar(
+                **payload, operation_id=self._close_request.identify(payload)))
             if cerrada:
+                self.pendiente = None
+                self.confirmacion.controls = []
+                self._close_request.clear()
                 self.mensaje.value = f"{cerrada.codigo}: {cerrada.estado.value}."
             self._recargar()
         self.page.update()
