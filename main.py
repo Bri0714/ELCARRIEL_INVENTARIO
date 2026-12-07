@@ -11,7 +11,9 @@ import sqlite3  # fix: identificar fallos de almacenamiento.
 import flet as ft
 
 from controllers.asset_controller import AssetController
-from database import initialize_database
+from database import initialize_database, DATABASE_PATH
+from controllers.history_controller import HistoryController
+from services.history_browse_service import HistoryBrowseService
 from history_errors import HistoryError
 from services.asset_history_service import initialize_asset_history
 from services.operation_history_service import initialize_operation_history
@@ -92,6 +94,7 @@ def main(
         controller=controller,
         assignment_controller=AssignmentController(SqliteAssignmentRepository(), repository),
         loan_controller=LoanController(SqliteLoanRepository(), repository),  # fix: inyectar dependencias de préstamos.
+        history_controller=HistoryController(HistoryBrowseService(DATABASE_PATH)),  # fix: consulta independiente de solo lectura.
     )
 
 
