@@ -18,6 +18,7 @@ from views.asset_list_view import AssetListView
 from controllers.assignment_controller import AssignmentController
 from views.assignment_view import AssignmentView
 from views.loan_view import LoanView  # fix: vista de préstamos.
+from views.history_view import HistoryView  # fix: acceso a la consulta de auditoría.
 
 
 class InventoryShell:
@@ -32,6 +33,7 @@ class InventoryShell:
         controller: AssetController,
         assignment_controller: AssignmentController,
         loan_controller,
+        history_controller,
     ) -> None:
 
         self.notification_service = NotificationService(loan_controller, notifier=WindowsNotifier())
@@ -40,6 +42,7 @@ class InventoryShell:
         self.controller = controller
         self.assignment_view = AssignmentView(page, assignment_controller)
         self.loan_view = LoanView(page, loan_controller)  # fix: conectar módulo de préstamos.
+        self.history_view = HistoryView(page, history_controller)  # fix: consultar solo al entrar al módulo.
 
         # ====================================================
         # VISTAS
@@ -152,6 +155,11 @@ class InventoryShell:
                     icon=ft.Icon(ft.Icons.NOTIFICATIONS_OUTLINED,color=ft.Colors.WHITE, badge=self._notification_badges[0]),  # fix: total sin entrar a la bandeja.
                     selected_icon=ft.Icon(ft.Icons.NOTIFICATIONS,color=ft.Colors.WHITE, badge=self._notification_badges[1]),
                     label="Notificaciones"),
+                # fix: añadir Historial sin cambiar los índices de los módulos existentes.
+                ft.NavigationRailDestination(
+                    icon=ft.Icon(ft.Icons.HISTORY, color=ft.Colors.WHITE),
+                    selected_icon=ft.Icon(ft.Icons.HISTORY, color=ft.Colors.WHITE),
+                    label="Historial"),
             ],
 
             on_change=self._cambiar_vista,
@@ -192,17 +200,18 @@ class InventoryShell:
 
         # fix: conservar las vistas montadas; navegar no reconstruye formularios/tablas.
         indice = event.control.selected_index
-        if indice not in range(5) or indice == self._indice_visible:
+        if indice not in range(6) or indice == self._indice_visible:
             return
         vistas = (self.asset_form_view, self.asset_list_view,
-                  self.assignment_view, self.loan_view, self.notification_view)  # fix: nueva vista.
+                  self.assignment_view, self.loan_view, self.notification_view, self.history_view)  # fix: montar Historial una sola vez.
         if indice not in self._vistas:
             self._vistas[indice] = vistas[indice].build()
             self._panel.controls.append(self._vistas[indice])
         else:
             # fix: refrescar datos al volver para reflejar registros y vencimientos.
             recargar = (None, self.asset_list_view._cargar_activos,
-                        self.assignment_view._recargar, self.loan_view.reload, self.notification_view.reload)[indice]  # fix: refrescar pendientes al entrar.
+                        self.assignment_view._recargar, self.loan_view.reload, self.notification_view.reload,
+                        self.history_view.reload)[indice]  # fix: refrescar Historial al regresar.
             if recargar:
                 recargar()
         self._vistas[self._indice_visible].visible = False
