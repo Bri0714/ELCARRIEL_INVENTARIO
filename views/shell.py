@@ -76,6 +76,14 @@ class InventoryShell:
             bgcolor="#B3261E", text_color=ft.Colors.WHITE) for _ in range(2)]
         self._notification_count = object()
         self._counter_task = None
+        # fix: plegar el menú sin desmontar la vista activa.
+        self._logo = ft.Image(src="carriel.png", width=180, height=150, fit=ft.BoxFit.CONTAIN)
+        self._menu_toggle = ft.IconButton(
+            icon=ft.Icons.CHEVRON_LEFT,
+            icon_color="#4C2914",
+            tooltip="Plegar menú",
+            on_click=self._alternar_menu,
+        )
         self.menu = ft.NavigationRail(
             selected_index=0,
 
@@ -94,36 +102,10 @@ class InventoryShell:
 
             indicator_color="#5F981E",
 
-            leading=ft.Container(
-                padding=20,
-
-                content=ft.Column(
-                    controls=[
-                        # ft.Icon(
-                        #     ft.Icons.INVENTORY_2,
-                        #     size=32,
-                        #     color="#5F981E",
-                        # ),
-
-                        ft.Image(
-                            src="carriel.png",
-                            width=180,  # fix: ampliar el logo dentro del ancho del menu.
-                            height=150,  # fix: conservar proporcion con CONTAIN.
-                            fit=ft.BoxFit.CONTAIN,
-                        ),
-
-                        # ft.Text(
-                        #     "EL CARRIEL",
-                        #     weight=ft.FontWeight.BOLD,
-                        #     color=ft.Colors.WHITE,
-                        #     size = 20,
-                        # ),
-                    ],
-
-                    horizontal_alignment=(
-                        ft.CrossAxisAlignment.CENTER
-                    ),
-                ),
+            leading=ft.Column(
+                controls=[ft.Container(content=self._logo, padding=20), self._menu_toggle],
+                spacing=0,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
 
             destinations=[
@@ -164,6 +146,18 @@ class InventoryShell:
 
             on_change=self._cambiar_vista,
         )
+        for destination in self.menu.destinations:
+            destination.icon.tooltip = destination.label
+            destination.selected_icon.tooltip = destination.label
+
+    async def _alternar_menu(self, event):
+        expanded = not self.menu.extended
+        self.menu.extended = expanded
+        self._logo.visible = expanded
+        self.menu.leading.controls[0].visible = expanded
+        self._menu_toggle.icon = ft.Icons.CHEVRON_LEFT if expanded else ft.Icons.CHEVRON_RIGHT
+        self._menu_toggle.tooltip = "Plegar menú" if expanded else "Expandir menú"
+        self.page.update()
 
     def _set_notification_count(self, count):
         # fix: enviar cambios gráficos únicamente si varía el total.
