@@ -14,6 +14,9 @@ from controllers.asset_controller import AssetController
 from database import initialize_database, DATABASE_PATH
 from controllers.history_controller import HistoryController
 from controllers.report_controller import ReportController
+from services.ollama_report_client import OllamaReportClient
+from repositories.conversation_report_repository import SQLiteConversationReportRepository
+from services.conversation_report_service import ConversationReportService
 from repositories.sqlite_report_repository import SQLiteReportRepository
 from services.report_service import OverdueLoanReport
 from views.report_view import ReportView
@@ -102,6 +105,7 @@ def main(
         report_view=ReportView(page, ReportController(  # fix: ensamblar las capas de Reportes.
             OverdueLoanReport(SQLiteReportRepository(DATABASE_PATH)),
             Path(__file__).resolve().parent / "assets" / "carriel.png",
+            conversation=ConversationReportService(OllamaReportClient(), SQLiteConversationReportRepository(DATABASE_PATH)),
         )),
     )
 
