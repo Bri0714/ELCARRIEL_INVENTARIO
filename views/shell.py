@@ -34,11 +34,13 @@ class InventoryShell:
         assignment_controller: AssignmentController,
         loan_controller,
         history_controller,
+        report_view=None,
     ) -> None:
 
         self.notification_service = NotificationService(loan_controller, notifier=WindowsNotifier())
         self.notification_view = NotificationView(page,self.notification_service)
         self.page = page
+        self.report_view = report_view
         self.controller = controller
         self.assignment_view = AssignmentView(page, assignment_controller)
         self.loan_view = LoanView(page, loan_controller)  # fix: conectar módulo de préstamos.
@@ -88,6 +90,7 @@ class InventoryShell:
             selected_index=0,
 
             extended=True,
+            scrollable=True,  # fix: mantener accesibles las opciones en ventanas bajas.
 
             min_width=80,
 
@@ -146,6 +149,12 @@ class InventoryShell:
 
             on_change=self._cambiar_vista,
         )
+        if self.report_view is not None:  # fix: añadir Reportes después de Historial.
+            self.menu.destinations.append(ft.NavigationRailDestination(
+                icon=ft.Icon(ft.Icons.PICTURE_AS_PDF, color=ft.Colors.WHITE),
+                selected_icon=ft.Icon(ft.Icons.PICTURE_AS_PDF, color=ft.Colors.WHITE),
+                label="Reportes",
+            ))
         for destination in self.menu.destinations:
             destination.icon.tooltip = destination.label
             destination.selected_icon.tooltip = destination.label
@@ -194,10 +203,11 @@ class InventoryShell:
 
         # fix: conservar las vistas montadas; navegar no reconstruye formularios/tablas.
         indice = event.control.selected_index
-        if indice not in range(6) or indice == self._indice_visible:
+        if indice not in range(len(self.menu.destinations)) or indice == self._indice_visible:
             return
         vistas = (self.asset_form_view, self.asset_list_view,
-                  self.assignment_view, self.loan_view, self.notification_view, self.history_view)  # fix: montar Historial una sola vez.
+                  self.assignment_view, self.loan_view, self.notification_view, self.history_view,
+                  self.report_view)  # fix: conservar la vista previa al navegar.
         if indice not in self._vistas:
             self._vistas[indice] = vistas[indice].build()
             self._panel.controls.append(self._vistas[indice])
@@ -205,7 +215,7 @@ class InventoryShell:
             # fix: refrescar datos al volver para reflejar registros y vencimientos.
             recargar = (None, self.asset_list_view._cargar_activos,
                         self.assignment_view._recargar, self.loan_view.reload, self.notification_view.reload,
-                        self.history_view.reload)[indice]  # fix: refrescar Historial al regresar.
+                        self.history_view.reload, None)[indice]  # fix: conservar el corte del reporte.
             if recargar:
                 recargar()
         self._vistas[self._indice_visible].visible = False

@@ -13,6 +13,10 @@ import flet as ft
 from controllers.asset_controller import AssetController
 from database import initialize_database, DATABASE_PATH
 from controllers.history_controller import HistoryController
+from controllers.report_controller import ReportController
+from repositories.sqlite_report_repository import SQLiteReportRepository
+from services.report_service import OverdueLoanReport
+from views.report_view import ReportView
 from services.history_browse_service import HistoryBrowseService
 from history_errors import HistoryError
 from services.asset_history_service import initialize_asset_history
@@ -95,6 +99,10 @@ def main(
         assignment_controller=AssignmentController(SqliteAssignmentRepository(), repository),
         loan_controller=LoanController(SqliteLoanRepository(), repository),  # fix: inyectar dependencias de préstamos.
         history_controller=HistoryController(HistoryBrowseService(DATABASE_PATH)),  # fix: consulta independiente de solo lectura.
+        report_view=ReportView(page, ReportController(  # fix: ensamblar las capas de Reportes.
+            OverdueLoanReport(SQLiteReportRepository(DATABASE_PATH)),
+            Path(__file__).resolve().parent / "assets" / "carriel.png",
+        )),
     )
 
 
