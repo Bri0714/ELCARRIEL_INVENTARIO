@@ -149,11 +149,11 @@ class InventoryShell:
 
             on_change=self._cambiar_vista,
         )
-        if self.report_view is not None:  # fix: añadir Reportes después de Historial.
+        if self.report_view is not None:  # fix: identificar el Asistente de IA con un icono de conversación.
             self.menu.destinations.append(ft.NavigationRailDestination(
-                icon=ft.Icon(ft.Icons.PICTURE_AS_PDF, color=ft.Colors.WHITE),
-                selected_icon=ft.Icon(ft.Icons.PICTURE_AS_PDF, color=ft.Colors.WHITE),
-                label="Reportes",
+                icon=ft.Icon(ft.Icons.CHAT_BUBBLE_OUTLINE, color=ft.Colors.WHITE),
+                selected_icon=ft.Icon(ft.Icons.CHAT_BUBBLE, color=ft.Colors.WHITE),
+                label="Asistente de IA",
             ))
         for destination in self.menu.destinations:
             destination.icon.tooltip = destination.label
