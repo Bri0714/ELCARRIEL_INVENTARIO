@@ -3,6 +3,8 @@ Configuración de la base de datos SQLite.
 """
 
 import sqlite3
+import os
+import sys
 
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,7 +15,23 @@ from typing import Iterator
 # CONFIGURACIÓN
 # ============================================================
 BASE_DIR = Path(__file__).resolve().parent
-DATABASE_PATH = BASE_DIR / "data/inventario_sistemas.db"
+
+
+def resolve_database_path() -> Path:
+    """Separa la base del ejecutable y conserva la ruta del entorno de desarrollo."""
+    configured = os.environ.get("ELCARRIEL_DATA_DIR")
+    if configured:
+        directory = Path(configured)
+        if not directory.is_absolute():
+            raise ValueError("ELCARRIEL_DATA_DIR debe indicar una carpeta absoluta.")
+    elif getattr(sys, "frozen", False):
+        directory = Path(os.environ["LOCALAPPDATA"]) / "ElCarriel" / "Inventario"
+    else:
+        directory = BASE_DIR / "data"
+    return directory / "inventario_sistemas.db"
+
+
+DATABASE_PATH = resolve_database_path()
 
 
 # ============================================================
