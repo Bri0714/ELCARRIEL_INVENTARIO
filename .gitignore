@@ -34,3 +34,5 @@ __pycache__/
 # Registros de ejecución
 *.log
 
+# Skills locales y configuraciones personales de agentes de IA
+/.agents/
